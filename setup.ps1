@@ -1,6 +1,6 @@
 <#
 U1 Scan Studio setup: a private Python 3.10 environment in .venv (uv, no system Python needed), the packages,
-optionally the model-building packages (NVIDIA graphics card), and a Start menu / desktop shortcut.
+optionally the model-building packages (NVIDIA, or AMD Radeon RX 7000 / 9000 graphics card), and a Start menu / desktop shortcut.
   powershell -ExecutionPolicy Bypass -File setup.ps1 [-Gpu auto|yes|no] [-NoShortcut]
 Run again any time: it only adds what is missing.
 #>
@@ -35,17 +35,28 @@ if (-not (Test-Path $Py)) { Step "Python 3.10"; & $Uv venv .venv --python cpytho
 Step "Packages"
 & $Uv pip install --python $Py -r requirements.txt; if ($LASTEXITCODE) { throw "package install failed" }
 
-# 3. model building: NVIDIA graphics card only
+# 3. model building: an NVIDIA graphics card (CUDA), or an AMD Radeon RX 7000 / 9000 (RDNA 3 / 4, ROCm)
 $hasNvidia = $null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+# by name: older Radeons and a Ryzen's own graphics ("AMD Radeon(TM) Graphics") are not covered
+$amd = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Where-Object { $_ -match 'Radeon (RX|PRO W|AI PRO R)\s?[79]\d{3}' })
+$hasAmd = $amd.Count -gt 0
 $choice = Join-Path $AppDir ".tools\gpu_choice.txt"   # written by the installer (its "Build 3D models on this PC" box)
 if ($Gpu -eq "auto" -and (Test-Path $choice)) { $Gpu = (Get-Content $choice -Raw).Trim() }
-if ($Gpu -eq "auto") { $Gpu = $(if ($hasNvidia) { "yes" } else { "no" }) }
-if ($Gpu -eq "yes" -and -not $hasNvidia) { Write-Host "No NVIDIA driver found (nvidia-smi): skipping model building. Scans can be exported and built on another PC." -ForegroundColor DarkYellow; $Gpu = "no" }
-if ($Gpu -eq "yes") {
+if ($Gpu -eq "auto") { $Gpu = $(if ($hasNvidia -or $hasAmd) { "yes" } else { "no" }) }
+if ($Gpu -eq "yes" -and -not $hasNvidia -and -not $hasAmd) { Write-Host "No NVIDIA driver (nvidia-smi) or AMD Radeon RX 7000 / 9000 found: skipping model building. Scans can be exported and built on another PC." -ForegroundColor DarkYellow; $Gpu = "no" }
+if ($Gpu -eq "yes" -and -not $hasNvidia) {
+    $family = $(if ($amd[0] -match '(RX|PRO W)\s?7') { "gfx110X-all" } else { "gfx120X-all" })   # RDNA 3 / RDNA 4
+    Step "Model building for the $($amd[0]) (PyTorch with ROCm, about 2 GB)"
+    & $Uv pip install --python $Py --index-strategy unsafe-best-match --extra-index-url "https://repo.amd.com/rocm/whl/$family" -r requirements-gpu-rocm-win.txt; if ($LASTEXITCODE) { throw "GPU package install failed" }
+    Step "Testing the graphics card (a few minutes)"
+    & $Py -u tools\gpu_test.py; $test = $LASTEXITCODE
+    if ($test -eq 2) { & $Uv pip uninstall --python $Py triton-windows; Write-Host "Model building works, without the faster compiled mode." -ForegroundColor DarkYellow }
+    elseif ($test) { Write-Host "The graphics card test failed: update the AMD driver (Adrenalin) and run this again. Scanning works without it." -ForegroundColor Red }
+} elseif ($Gpu -eq "yes") {
     Step "Model building (PyTorch with CUDA, about 3 GB)"
     & $Uv pip install --python $Py --index-strategy unsafe-best-match -r requirements-gpu.txt; if ($LASTEXITCODE) { throw "GPU package install failed" }
     & $Py -c "import torch; print('CUDA:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
-} else { Write-Host "Model building not installed: this PC scans; export scans to build them on a PC with an NVIDIA card." }
+} else { Write-Host "Model building not installed: this PC scans; export scans to build them on a PC with an NVIDIA or a recent AMD card." }
 
 # 4. shortcuts
 if (-not $NoShortcut) {

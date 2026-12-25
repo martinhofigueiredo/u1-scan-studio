@@ -1,0 +1,5 @@
+# Building the 3D model on Windows 11 with an AMD Radeon RX 7000 / 9000 graphics card (ROCm). About 2 GB.
+# setup.ps1 adds AMD's package index for the card's family (repo.amd.com/rocm/whl/gfx110X-all or gfx120X-all); PyTorch
+# brings its own ROCm libraries. triton-windows: the version this PyTorch pairs with (torch.compile, faster builds).
+torch==2.11.0+rocm7.13.0
+triton-windows==3.6.0.post26

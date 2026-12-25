@@ -28,7 +28,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 
 [Tasks]
-Name: "gpu"; Description: "Build 3D models on this PC (needs an NVIDIA graphics card; about 3 GB download)"; Check: HasNvidia
+Name: "gpu"; Description: "Build 3D models on this PC (NVIDIA, or AMD Radeon RX 7000 / 9000 graphics card; 2-3 GB download)"; Check: HasNvidia or HasAmd
 Name: "desktopicon"; Description: "Desktop shortcut"
 
 [Files]
@@ -53,6 +53,17 @@ Type: filesandordirs; Name: "{app}"
 function HasNvidia: Boolean;
 begin
   Result := FileExists(ExpandConstant('{sys}\nvidia-smi.exe'));
+end;
+
+function HasAmd: Boolean;   // a Radeon RX 7000 / 9000, as in setup.ps1
+var i: Integer; n: String;
+begin
+  Result := False;
+  for i := 0 to 15 do
+    if RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\' + Format('%.4d', [i]), 'DriverDesc', n) then begin
+      n := Uppercase(n);
+      if (Pos('RADEON RX 7', n) > 0) or (Pos('RADEON RX 9', n) > 0) or (Pos('RADEON PRO W7', n) > 0) or (Pos('RADEON AI PRO R9', n) > 0) then Result := True;
+    end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

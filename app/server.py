@@ -1463,6 +1463,20 @@ GPU = dict(checked=False, ok=False, name="", why="checking")
 def recon_python():
     p = os.path.join(ROOT, ".venv_recon", *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
     return p if os.path.exists(p) else PY
+AMD_WIN = re.compile(r"Radeon (RX|PRO W|AI PRO R)\s?[79]\d{3}", re.I)   # RDNA 3 / 4, as in setup.ps1 and the installer
+def amd_windows():
+    """name of a Radeon card that PyTorch's ROCm build for Windows can use (from the display drivers), or "" """
+    if os.name != "nt": return ""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}") as k:
+            for i in range(16):
+                try:
+                    with winreg.OpenKey(k, f"{i:04d}") as s: n = str(winreg.QueryValueEx(s, "DriverDesc")[0])
+                except OSError: continue
+                if AMD_WIN.search(n): return n
+    except OSError: pass
+    return ""
 def gpu_check():
     if os.environ.get("U1_TEST_NO_GPU"):   # tests: the no-GPU path on a PC that has one
         GPU.update(ok=False, why="no NVIDIA graphics card with CUDA found", checked=True); return
@@ -1472,10 +1486,10 @@ def gpu_check():
         out = r.stdout + r.stderr; name = next((l[4:].strip() for l in out.splitlines() if l.startswith("GPU ")), "")
         if "No module named 'torch'" in out:   # no PyTorch: no NVIDIA card, or installed without model building
             nv = sys.platform == "darwin" or shutil.which("nvidia-smi") or os.path.exists(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvidia-smi.exe")) \
-                 or (sys.platform.startswith("linux") and os.path.exists("/dev/kfd"))   # Linux: an AMD card with ROCm (setup.sh, issue #5)
+                 or (sys.platform.startswith("linux") and os.path.exists("/dev/kfd")) or amd_windows()   # an AMD card with ROCm (Linux: setup.sh, issue #5)
             GPU.update(ok=False, why=("model building is not installed on this PC: Start menu > U1 Scan Studio > Repair or add model building" if os.name == "nt"
                                       else "model building is not installed on this PC: run " + ("./setup_mac.sh" if sys.platform == "darwin" else "./setup.sh --gpu yes") + " in the app folder") if nv
-                       else "no NVIDIA graphics card found" + ("" if os.name == "nt" else " (or AMD card with ROCm)"))
+                       else "no NVIDIA graphics card found" + (" (or AMD Radeon RX 7000 / 9000)" if os.name == "nt" else " (or AMD card with ROCm)"))
         elif name in ("", "-"): GPU.update(ok=False, why="no NVIDIA graphics card with CUDA found" + (" (or AMD card with ROCm)" if sys.platform.startswith("linux") else ""))
         elif "LIBS ok" not in out: GPU.update(ok=False, name=name, why="model-building components incomplete: " + (out.strip().splitlines() or ["?"])[-1][:160])
         else: GPU.update(ok=True, name=name, why="", slow="TRITON ok" not in out)   # no triton: eager PyTorch (surface_recon), ~6x slower
@@ -1560,7 +1574,7 @@ async def job_start(req: Request):
     elif kind == "process":
         if not os.path.isdir(root): raise HTTPException(404, "no such scan")
         if GPU["checked"] and not GPU["ok"]:
-            raise HTTPException(409, f"Building the 3D model needs an NVIDIA graphics card (on Linux also AMD) ({GPU['why']}). Export the scan and build it on a PC that has one.")
+            raise HTTPException(409, f"Building the 3D model needs an NVIDIA or a recent AMD graphics card ({GPU['why']}). Export the scan and build it on a PC that has one.")
         det = o.get("detail") or "standard"   # processing preset (process_scan.py DETAIL)
         if det not in ("quick", "standard", "fine"): raise HTTPException(400, "detail: quick, standard or fine")
         cmd, env = process_cmd(root, det, o)
