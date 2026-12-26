@@ -43,6 +43,7 @@ DETAIL = {
 # "own": recorded once on the user's printer from the app (Setup step 4, 2026-11-22, user: "the background could for sure
 # change for other people setups. bundling my own scan for it is probably fine. but it should be an option to do the
 # reference pass just once"): preferred over the bundled ones (recorded on the developer's printer)
+import amd_windows
 import u1paths   # 2026-11-23: the own library lives with the user's data, the bundled ones with the program
 LIBS = [os.path.join(u1paths.REFS_USER, "own")] + [os.path.join(u1paths.REFS_BUNDLED, n) for n in ("front_full", "front")]
 def library_complete(l, lj):   # every angle recorded (a stopped recording is resumed, never used half done), in every part
@@ -131,6 +132,7 @@ def main():
     passes = int(cfg["passes"]); mm_lim, deg_lim = arg(a, "--moved-mm", 1.5), arg(a, "--moved-deg", 1.0)
     env = dict(os.environ); env["U1_CAMERA"] = u1paths.cam_file(root)   # 2026-11-30: the camera the scan was captured with
     env.setdefault("U1_TT_LIGHT", "1"); env["U1_POSE_FROM"] = "200"; env["PYTHONUNBUFFERED"] = "1"
+    env.update(amd_windows.env(PY))
     # 2026-11-20 plush flaps (TURNTABLE.md "Plush flaps"): dark-on-dark pixels (both photos max channel < 60) are unknown,
     # not background, in the carve and the NeuS labels (owl wing tips in front of the black chassis); neutral shadow on
     # the untextured back wall is not "object" for NeuS (purple flaps). Cup 0.86 mm (0.84 before, within spread).

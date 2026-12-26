@@ -48,10 +48,11 @@ if ($Gpu -eq "yes" -and -not $hasNvidia) {
     $family = $(if ($amd[0] -match '(RX|PRO W)\s?7') { "gfx110X-all" } else { "gfx120X-all" })   # RDNA 3 / RDNA 4
     Step "Model building for the $($amd[0]) (PyTorch with ROCm, about 2 GB)"
     & $Uv pip install --python $Py --index-strategy unsafe-best-match --extra-index-url "https://repo.amd.com/rocm/whl/$family" -r requirements-gpu-rocm-win.txt; if ($LASTEXITCODE) { throw "GPU package install failed" }
+    & $Py tools\amd_windows.py headers   # for the faster compiled mode; without them it is only slower
     Step "Testing the graphics card (a few minutes)"
     & $Py -u tools\gpu_test.py; $test = $LASTEXITCODE
-    if ($test -eq 2) { & $Uv pip uninstall --python $Py triton-windows; Write-Host "Model building works, without the faster compiled mode." -ForegroundColor DarkYellow }
-    elseif ($test) { Write-Host "The graphics card test failed: update the AMD driver (Adrenalin) and run this again. Scanning works without it." -ForegroundColor Red }
+    if ($test -eq 2) { & $Uv pip uninstall --python $Py triton-windows; Write-Host "Model building works, without the faster compiled mode (that also needs Visual Studio's Build Tools for C++)." -ForegroundColor DarkYellow }
+    elseif ($test) { Write-Host "The graphics card test failed. An older AMD driver (Adrenalin) can be the cause. Scanning works without it." -ForegroundColor Red }
 } elseif ($Gpu -eq "yes") {
     Step "Model building (PyTorch with CUDA, about 3 GB)"
     & $Uv pip install --python $Py --index-strategy unsafe-best-match -r requirements-gpu.txt; if ($LASTEXITCODE) { throw "GPU package install failed" }

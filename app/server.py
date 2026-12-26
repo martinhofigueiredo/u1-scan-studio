@@ -24,7 +24,7 @@ sys.path.insert(0, TOOLS); sys.path.insert(0, TT)
 import u1paths
 u1paths.ensure(); u1paths.export_env()
 SCANS = u1paths.SCANS
-import u1io, cam, track
+import u1io, cam, track, amd_windows
 CAM_FILE = u1paths.CAM_FILE
 track.PAR = cam.load(CAM_FILE); PAR = track.PAR
 def reload_camera():
@@ -1464,7 +1464,7 @@ def recon_python():
     p = os.path.join(ROOT, ".venv_recon", *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
     return p if os.path.exists(p) else PY
 AMD_WIN = re.compile(r"Radeon (RX|PRO W|AI PRO R)\s?[79]\d{3}", re.I)   # RDNA 3 / 4, as in setup.ps1 and the installer
-def amd_windows():
+def amd_card():
     """name of a Radeon card that PyTorch's ROCm build for Windows can use (from the display drivers), or "" """
     if os.name != "nt": return ""
     import winreg
@@ -1481,15 +1481,17 @@ def gpu_check():
     if os.environ.get("U1_TEST_NO_GPU"):   # tests: the no-GPU path on a PC that has one
         GPU.update(ok=False, why="no NVIDIA graphics card with CUDA found", checked=True); return
     try:
+        os.environ.update(amd_windows.env(recon_python()))   # the jobs inherit it
         r = subprocess.run([recon_python(), "-c", "import sys, runpy\nrunpy.run_path(sys.argv[1], run_name='__main__')\nimport skimage, trimesh, pymeshlab\nprint('LIBS ok')\nimport triton\nprint('TRITON ok')", os.path.join(TOOLS, "gpu.py")],
                            capture_output=True, text=True, timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         out = r.stdout + r.stderr; name = next((l[4:].strip() for l in out.splitlines() if l.startswith("GPU ")), "")
         if "No module named 'torch'" in out:   # no PyTorch: no NVIDIA card, or installed without model building
             nv = sys.platform == "darwin" or shutil.which("nvidia-smi") or os.path.exists(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvidia-smi.exe")) \
-                 or (sys.platform.startswith("linux") and os.path.exists("/dev/kfd")) or amd_windows()   # an AMD card with ROCm (Linux: setup.sh, issue #5)
+                 or (sys.platform.startswith("linux") and os.path.exists("/dev/kfd")) or amd_card()   # an AMD card with ROCm (Linux: setup.sh, issue #5)
             GPU.update(ok=False, why=("model building is not installed on this PC: Start menu > U1 Scan Studio > Repair or add model building" if os.name == "nt"
                                       else "model building is not installed on this PC: run " + ("./setup_mac.sh" if sys.platform == "darwin" else "./setup.sh --gpu yes") + " in the app folder") if nv
                        else "no NVIDIA graphics card found" + (" (or AMD Radeon RX 7000 / 9000)" if os.name == "nt" else " (or AMD card with ROCm)"))
+        elif name in ("", "-") and amd_card(): GPU.update(ok=False, why=f"PyTorch cannot use the {amd_card()}: update the AMD driver, then Start menu > U1 Scan Studio > Repair or add model building")
         elif name in ("", "-"): GPU.update(ok=False, why="no NVIDIA graphics card with CUDA found" + (" (or AMD card with ROCm)" if sys.platform.startswith("linux") else ""))
         elif "LIBS ok" not in out: GPU.update(ok=False, name=name, why="model-building components incomplete: " + (out.strip().splitlines() or ["?"])[-1][:160])
         else: GPU.update(ok=True, name=name, why="", slow="TRITON ok" not in out)   # no triton: eager PyTorch (surface_recon), ~6x slower
